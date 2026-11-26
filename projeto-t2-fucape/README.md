@@ -10,7 +10,7 @@
 
 | Campo | Valor |
 | :--- | :--- |
-| **Integrante** | _(seu nome completo)_ |
+| **Integrante** | André Fiel Cellia |
 | **Formato** | Individual |
 | **Tema de negócio** | E-commerce — catálogo de produtos + avaliações de clientes |
 | **Fonte de dados** | [DummyJSON](https://dummyjson.com) (API pública, paginada, sem autenticação) |
@@ -140,10 +140,25 @@ reproduz a esparsidade de reviews reais; `python -m search_engine.benchmark`):
 > N documentos, enquanto o WAND avalia integralmente menos de 2% deles — gerando speedup
 > de 3,5× a 9,2× sem perder nenhum resultado relevante (Top-K idêntico).
 
-> **TODO antes de entregar:** rodar o benchmark também sobre o corpus **real do DW**
-> (aba "Engenharia & Benchmark" do painel) e substituir/complementar esta tabela com as
-> consultas reais de e-commerce. Em bases menores os tempos absolutos caem, mas a **taxa de
-> poda** permanece como evidência central do ganho.
+**Resultados no corpus REAL do DW** (581 avaliações de e-commerce, medido no painel —
+aba "Engenharia & Benchmark", `time.perf_counter()`, mediana de 7 execuções):
+
+| Consulta | Baseline (ms) | WAND (ms) | Δ% | Speedup × | Poda % | Top-K OK |
+| :--- | ---: | ---: | ---: | ---: | ---: | :---: |
+| wireless phone | 0,056 | 0,010 | 81,5% | 5,40× | 99,0% | ✓ |
+| battery charger | 0,080 | 0,021 | 73,3% | 3,75× | 97,9% | ✓ |
+| leather bag | 0,080 | 0,027 | 65,8% | 2,93× | 97,4% | ✓ |
+| smart watch | 0,060 | 0,023 | 61,6% | 2,60× | 97,4% | ✓ |
+| good quality | 0,087 | 0,076 | 13,0% | 1,15× | 90,4% | ✓ |
+| **Média** | — | — | **59,0%** | **3,17×** | **96,4%** | **✓** |
+
+> **Interpretação:** mesmo num corpus pequeno, o WAND avalia integralmente apenas ~3,6% dos
+> documentos (poda média de 96,4%), reduzindo o tempo em 59% na média — **sem perder nenhum
+> resultado** (Top-K idêntico ao baseline em 100% das consultas). Note que consultas com termos
+> genéricos (`good quality`) podam menos, pois os termos aparecem em muitos documentos; já termos
+> seletivos (`wireless phone`) chegam a 99% de poda e 5,4× de aceleração — o comportamento
+> esperado do algoritmo. A tabela de escala (50k docs) acima confirma que o ganho **cresce** com
+> o tamanho da base.
 
 ---
 
