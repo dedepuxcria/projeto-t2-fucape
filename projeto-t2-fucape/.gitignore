@@ -1,0 +1,44 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# === Ambiente / segredos ===
+.env
+*.env
+!/.env.example
+
+# === Airflow ===
+logs/
+airflow.cfg
+airflow.db
+standalone_admin_password.txt
+
+# === Dados brutos pesados (Raw/Bronze) ===
+data/raw/*
+!data/raw/.gitkeep
+*.parquet
+*.jsonl
+*.csv
+!docs/**/*.csv
+
+# === Banco de dados local ===
+*.sqlite
+*.sqlite3
+*.db
+
+# === Docker volumes locais ===
+pgdata/
+pg-dw-data/
+
+# === IDE / SO ===
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

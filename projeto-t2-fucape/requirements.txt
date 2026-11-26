@@ -1,0 +1,25 @@
+# ===== Dependências da aplicação (fora do Airflow) =====
+# As libs do Airflow já vêm na imagem oficial; aqui ficam as da
+# camada de aplicação: motor de busca, painel e utilitários.
+
+# --- Conexão com o Data Warehouse ---
+psycopg2-binary==2.9.9
+SQLAlchemy==2.0.30
+
+# --- Ingestão / HTTP resiliente ---
+requests==2.32.3
+
+# --- Processamento de dados ---
+pandas==2.2.2
+numpy==1.26.4
+pyarrow==16.1.0           # leitura/escrita Parquet na camada Raw
+
+# --- PLN & Recuperação de Informação ---
+nltk==3.8.1               # tokenização / stopwords (pré-processamento)
+
+# --- Painel analítico ---
+streamlit==1.36.0
+plotly==5.22.0
+
+# --- Dev / testes ---
+python-dotenv==1.0.1

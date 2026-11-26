@@ -1,0 +1,146 @@
+# =============================================================================
+#  Trabalho Prático 2 (T2) — FUCAPE
+#  Orquestração conteinerizada: Apache Airflow (LocalExecutor) + Data Warehouse
+# =============================================================================
+#  Subir:    docker compose up -d
+#  Web UI:   http://localhost:8081   (login: airflow / senha: airflow)
+#  Derrubar: docker compose down      (dados persistem nos volumes)
+#  Zerar:    docker compose down -v   (APAGA metadados e o DW)
+# =============================================================================
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.9.3-python3.11
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres-meta/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+    # Libs extras instaladas no boot (apenas o que as DAGs usam).
+    # NÃO fixar SQLAlchemy/pandas aqui: o Airflow 2.9.3 exige SQLAlchemy 1.4
+    # e forçar a 2.0 quebra o start. psycopg2 já vem no provider postgres.
+    _PIP_ADDITIONAL_REQUIREMENTS: "requests==2.32.3"
+    # Conexão pré-cadastrada apontando para o DW (usada pelas DAGs)
+    AIRFLOW_CONN_DW_POSTGRES: postgresql://dw_user:dw_pass@postgres-dw:5432/ecommerce_dw
+    # Variáveis da fonte, lidas pelas DAGs via os.environ
+    SOURCE_BASE_URL: ${SOURCE_BASE_URL:-https://dummyjson.com}
+    SOURCE_PAGE_SIZE: ${SOURCE_PAGE_SIZE:-30}
+    SOURCE_MAX_RETRIES: ${SOURCE_MAX_RETRIES:-5}
+    SOURCE_BACKOFF_BASE: ${SOURCE_BACKOFF_BASE:-1.5}
+    RAW_PATH: /opt/airflow/data/raw
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./src:/opt/airflow/src
+    - ./logs:/opt/airflow/logs
+    - ./data:/opt/airflow/data          # <- camada Raw/Bronze persistente
+    - ./src/warehouse:/opt/airflow/warehouse
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-common-depends-on
+    postgres-meta:
+      condition: service_healthy
+
+services:
+  # ---------------------------------------------------------------------------
+  # 1) Banco de METADADOS do Airflow
+  # ---------------------------------------------------------------------------
+  postgres-meta:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - pg-meta-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+    restart: always
+
+  # ---------------------------------------------------------------------------
+  # 2) DATA WAREHOUSE analítico (Star Schema de Kimball)
+  # ---------------------------------------------------------------------------
+  postgres-dw:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: dw_user
+      POSTGRES_PASSWORD: dw_pass
+      POSTGRES_DB: ecommerce_dw
+    ports:
+      - "5433:5432"                      # exposto p/ o painel e DBeaver (host:5433)
+    volumes:
+      - pg-dw-data:/var/lib/postgresql/data
+      # DDL roda automaticamente na primeira criação do volume:
+      - ./src/warehouse/ddl_star_schema.sql:/docker-entrypoint-initdb.d/01_ddl.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dw_user", "-d", "ecommerce_dw"]
+      interval: 10s
+      retries: 5
+      start_period: 10s
+    restart: always
+
+  # ---------------------------------------------------------------------------
+  # 3) Inicialização do Airflow (migra o banco e cria o usuário admin)
+  # ---------------------------------------------------------------------------
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create \
+          --username airflow --password airflow \
+          --firstname Admin --lastname User \
+          --role Admin --email admin@fucape.br || true
+    environment:
+      <<: *airflow-common-env
+    restart: on-failure
+
+  # ---------------------------------------------------------------------------
+  # 4) Webserver (UI)
+  # ---------------------------------------------------------------------------
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8081:8080"      # UI do Airflow em http://localhost:8081 (8080 costuma estar ocupada)
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      retries: 5
+      start_period: 40s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # 5) Scheduler
+  # ---------------------------------------------------------------------------
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # ---------------------------------------------------------------------------
+  # 6) Triggerer (necessário p/ deferrable operators e sensors modernos)
+  # ---------------------------------------------------------------------------
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  pg-meta-data:      # metadados do Airflow (persistente)
+  pg-dw-data:        # Data Warehouse analítico (persistente)
